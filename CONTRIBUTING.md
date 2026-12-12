@@ -50,9 +50,11 @@ cp src-tauri/icons/icon.png assets/icon.png
 1. Bump the version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then run `npm install --package-lock-only`.
 2. Add an entry to [CHANGELOG.md](CHANGELOG.md).
 3. Build the installer with `npm run tauri build -- --bundles nsis`. It's written to `src-tauri/target/release/bundle/nsis/`.
-4. Commit, tag `vX.Y.Z`, push, and create a GitHub release with the installer attached:
+4. Commit, tag `vX.Y.Z`, push, and create a GitHub release with the installer attached twice: once with its versioned name, and once as `Launchpad-setup.exe`, which the README's Download button links to:
    ```sh
-   gh release create vX.Y.Z src-tauri/target/release/bundle/nsis/Launchpad_X.Y.Z_x64-setup.exe --notes-file <notes>
+   cd src-tauri/target/release/bundle/nsis
+   cp Launchpad_X.Y.Z_x64-setup.exe Launchpad-setup.exe
+   gh release create vX.Y.Z Launchpad_X.Y.Z_x64-setup.exe Launchpad-setup.exe --notes-file <notes>
    ```
 
 ## License

@@ -4,6 +4,8 @@
 
 <p align="center">Start, watch and open all your dev projects from one desktop app.</p>
 
+<p align="center"><a href="https://github.com/idrisaltamimi/project-launcher/releases/latest/download/Launchpad-setup.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a></p>
+
 ---
 
 Launchpad is a desktop launcher for developers who juggle many projects. You register each project once: its folder, the commands that start it, and a group you name yourself. After that, one click (or `Ctrl K`) runs the commands you pick in real terminals, laid out side by side on a wall like security-camera feeds. Another click opens the project in VS Code.
