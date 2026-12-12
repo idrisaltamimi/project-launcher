@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>Launchpad</title>
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <aside class="rail">
+      <div class="brand">Launchpad</div>
+      <button id="open-palette" class="search">Find or start a project <kbd>Ctrl K</kbd></button>
+      <div id="filter" class="segmented" role="group" aria-label="Filter projects"></div>
+      <ul id="projects" class="projects"></ul>
+      <button id="add-project" class="add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add project <kbd>Ctrl N</kbd></button>
+    </aside>
+
+    <main class="stage">
+      <header class="stage-bar">
+        <span id="status" class="status"></span>
+        <span class="hint">Alt+1–9 focus · Esc back to the wall</span>
+        <button id="stop-all">Stop all</button>
+      </header>
+      <section id="wall" class="wall" aria-label="Running terminals">
+        <div id="wall-empty" class="wall-empty">
+          <p class="big">No projects running</p>
+          <p>Press <kbd>Ctrl K</kbd> to find a project and start it, or use Start in the list.</p>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="palette" class="palette" aria-label="Find a project">
+      <input id="palette-input" placeholder="Type a project name…" autocomplete="off" spellcheck="false" />
+      <ul id="palette-list" role="listbox"></ul>
+      <footer><kbd>Enter</kbd> start or focus · <kbd>Ctrl Enter</kbd> open in VS Code · <kbd>Esc</kbd> close</footer>
+    </dialog>
+
+    <dialog id="editor" class="editor">
+      <form id="editor-form">
+        <h2 id="editor-title">Add project</h2>
+        <label>Folder
+          <span class="row">
+            <input name="path" required placeholder="C:\work\billing-api" />
+            <button type="button" id="browse">Browse…</button>
+          </span>
+        </label>
+        <label>Name <input name="name" required placeholder="billing-api" /></label>
+        <label>Group
+<small>Pick one or type a new name.</small>
+          <input name="tag" list="groups" required autocomplete="off" placeholder="Work" />
+          <datalist id="groups"></datalist>
+        </label>
+        <label>Start commands <small>One per line. Each one gets its own terminal; you pick which to run on Start.</small>
+          <textarea name="commands" rows="4" spellcheck="false" placeholder="npm run dev&#10;npm run worker"></textarea>
+        </label>
+        <footer>
+          <button type="button" id="delete-project" class="danger">Remove</button>
+          <span class="spacer"></span>
+          <button type="button" id="cancel-edit">Cancel</button>
+          <button type="submit" class="primary">Save</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog id="runner" class="editor">
+      <form id="runner-form">
+        <h2 id="runner-title">Start</h2>
+        <div id="runner-list" class="checks"></div>
+        <footer>
+          <span class="spacer"></span>
+          <button type="button" id="cancel-run">Cancel</button>
+          <button type="submit" class="primary">Start</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" hidden></div>
+  </body>
+</html>
