@@ -215,6 +215,109 @@ fn open_in_code(path: String) -> Result<(), String> {
         .map_err(|e| format!("Could not run `code`. Is VS Code's shell command installed? ({e})"))
 }
 
+/// A checked-out copy of the repo. `target` is the project's folder inside it, if that folder exists there.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Worktree {
+    path: String,
+    branch: String,
+    target: Option<String>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct GitInfo {
+    root: String,
+    worktrees: Vec<Worktree>,
+    /// Local and remote branches with no worktree yet.
+    branches: Vec<String>,
+}
+
+fn git(dir: &str, args: &[&str]) -> Result<String, String> {
+    let out = hidden(Command::new("git").current_dir(dir).args(args))
+        .output()
+        .map_err(|e| format!("Could not run git: {e}"))?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n").trim_end().to_string())
+}
+
+/// git prints forward slashes; show paths the way the OS writes them.
+fn native(path: &str) -> String {
+    if cfg!(windows) { path.replace('/', "\\") } else { path.to_string() }
+}
+
+/// Parses `git worktree list --porcelain`. `prefix` is the project's folder relative to the repo root.
+fn parse_worktrees(text: &str, prefix: &str) -> Vec<Worktree> {
+    text.split("\n\n")
+        .filter_map(|block| {
+            let path = block.lines().find_map(|l| l.strip_prefix("worktree "))?;
+            let branch = block
+                .lines()
+                .find_map(|l| l.strip_prefix("branch refs/heads/"))
+                .unwrap_or("detached");
+            if !Path::new(path).is_dir() {
+                return None; // deleted folder git hasn't pruned yet
+            }
+            let target = if prefix.is_empty() { path.to_string() } else { format!("{path}/{prefix}") };
+            Some(Worktree {
+                path: native(path),
+                branch: branch.into(),
+                target: Path::new(&target).is_dir().then(|| native(&target)),
+            })
+        })
+        .collect()
+}
+
+/// Branch names from `git for-each-ref --format=%(refname)`, deduplicated, minus those already checked out.
+fn parse_branches(refs: &str, worktrees: &[Worktree]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for r in refs.lines() {
+        let name = match (r.strip_prefix("refs/heads/"), r.strip_prefix("refs/remotes/")) {
+            (Some(b), _) => b,
+            (_, Some(b)) => match b.split_once('/') {
+                Some((_, n)) if n != "HEAD" => n,
+                _ => continue,
+            },
+            _ => continue,
+        };
+        if !out.iter().any(|x| x == name) && !worktrees.iter().any(|w| w.branch == name) {
+            out.push(name.into());
+        }
+    }
+    out
+}
+
+#[tauri::command(async)] // git can take seconds; keep it off the UI thread
+fn git_branch(path: String) -> Result<String, String> {
+    git(&path, &["rev-parse", "--abbrev-ref", "HEAD"])
+}
+
+#[tauri::command(async)]
+fn git_info(path: String) -> Result<GitInfo, String> {
+    let prefix = git(&path, &["rev-parse", "--show-prefix"])?;
+    let list = git(&path, &["worktree", "list", "--porcelain"])?;
+    // The main worktree is listed first. New worktrees go next to it, even when `path` is in a linked one.
+    let root = list.lines().find_map(|l| l.strip_prefix("worktree ")).ok_or("no worktree")?;
+    let worktrees = parse_worktrees(&list, prefix.trim_end_matches('/'));
+    let refs = git(&path, &["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"])?;
+    let branches = parse_branches(&refs, &worktrees);
+    Ok(GitInfo { root: native(root), worktrees, branches })
+}
+
+/// Checks `branch` out into a new folder next to the repo, named `<repo>-<branch>`. Never touches existing folders.
+#[tauri::command(async)]
+fn git_add_worktree(root: String, branch: String) -> Result<String, String> {
+    let root_path = Path::new(&root);
+    let repo = root_path.file_name().ok_or("bad repo path")?.to_string_lossy();
+    let dest = root_path.parent().ok_or("bad repo path")?.join(format!("{repo}-{}", branch.replace(['/', '\\'], "-")));
+    if dest.exists() {
+        return Err(format!("{} already exists", dest.display()));
+    }
+    let dest = dest.to_string_lossy().to_string();
+    git(&root, &["worktree", "add", &dest, &branch])?;
+    Ok(dest)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -228,7 +331,10 @@ pub fn run() {
             resize_session,
             kill_session,
             kill_all,
-            open_in_code
+            open_in_code,
+            git_branch,
+            git_info,
+            git_add_worktree
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -266,6 +372,50 @@ mod tests {
 
         std::fs::write(&path, "\u{feff}{\"running\":[\"a\"]}").unwrap();
         assert_eq!(read_config(&path).unwrap().running, vec!["a".to_string()]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn parses_worktrees_and_branches() {
+        let dir = std::env::temp_dir().join(format!("launchpad-wt-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("main/apps/hr")).unwrap();
+        std::fs::create_dir_all(dir.join("wt/apps")).unwrap();
+        let d = dir.to_string_lossy().replace('\\', "/");
+        let text = format!(
+            "worktree {d}/main\nHEAD 1\nbranch refs/heads/master\n\nworktree {d}/wt\nHEAD 1\nbranch refs/heads/feat/wi\n\nworktree {d}/gone\nHEAD 1\ndetached"
+        );
+        let wts = parse_worktrees(&text, "apps/hr");
+        assert_eq!(wts.len(), 2, "missing folder is skipped");
+        assert_eq!(wts[0].branch, "master");
+        assert_eq!(wts[0].target, Some(native(&format!("{d}/main/apps/hr"))));
+        assert_eq!(wts[1].branch, "feat/wi");
+        assert_eq!(wts[1].target, None, "subfolder missing on that branch");
+
+        let refs = "refs/heads/master\nrefs/heads/feat/wi\nrefs/heads/other\nrefs/remotes/origin/HEAD\nrefs/remotes/origin/other\nrefs/remotes/origin/new/x";
+        assert_eq!(parse_branches(refs, &wts), vec!["other".to_string(), "new/x".to_string()]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn git_info_and_add_worktree_on_a_real_repo() {
+        let dir = std::env::temp_dir().join(format!("launchpad-repo-{}", std::process::id()));
+        let main = dir.join("repo");
+        std::fs::create_dir_all(main.join("apps/hr")).unwrap();
+        let m = main.to_string_lossy().to_string();
+        git(&m, &["init", "-q", "-b", "master"]).unwrap();
+        git(&m, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"]).unwrap();
+        git(&m, &["branch", "feat/a"]).unwrap();
+        git(&m, &["branch", "feat/b"]).unwrap();
+
+        let linked = git_add_worktree(m.clone(), "feat/a".into()).unwrap();
+        assert!(dir.join("repo-feat-a").is_dir());
+        // Asked from inside the linked worktree, the root is still the main one.
+        let info = git_info(linked.clone()).unwrap();
+        assert_eq!(info.root.to_lowercase(), native(&m).to_lowercase());
+        assert_eq!(info.worktrees.iter().map(|w| w.branch.as_str()).collect::<Vec<_>>(), ["master", "feat/a"]);
+        assert_eq!(info.branches, vec!["feat/b".to_string()]);
+        assert_eq!(git_branch(linked).unwrap(), "feat/a");
+        assert!(git_add_worktree(m, "feat/a".into()).is_err(), "existing folder is refused");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -5,6 +5,8 @@ import { FitAddon } from "@xterm/addon-fit";
 
 type Project = { id: string; name: string; path: string; tag: string; commands: string[]; selected: string[] };
 type Config = { projects: Project[]; running: string[] };
+type Worktree = { path: string; branch: string; target: string | null };
+type GitInfo = { root: string; worktrees: Worktree[]; branches: string[] };
 type Tile = {
   key: number;
   project: Project;
@@ -29,6 +31,7 @@ let selectedId: string | null = null;
 let focused: Tile | null = null;
 let tileKey = 0;
 const tiles: Tile[] = [];
+const branchOf = new Map<string, string>(); // project id -> checked-out branch, for git projects
 
 const list = $<HTMLElement>("#projects");
 const wall = $<HTMLElement>("#wall");
@@ -79,6 +82,15 @@ function renderFilter() {
   $("#groups").innerHTML = names.map((g) => `<option value="${esc(g)}"></option>`).join("");
 }
 
+const trunk = new Set(["main", "master", "develop", "dev"]);
+
+/** Branch link shown before the path. Off-trunk branches are tinted so they stand out. */
+function branchMeta(p: Project) {
+  const b = branchOf.get(p.id);
+  if (b === undefined) return "";
+  return `<button class="branch${trunk.has(b) ? "" : " off"}" data-act="branch" title="On ${esc(b)}. Switch branch">${esc(b)}</button><span aria-hidden="true">·</span>`;
+}
+
 function renderList() {
   renderFilter();
   const shown = config.projects.filter((p) => filter === null || p.tag === filter);
@@ -96,7 +108,10 @@ function renderList() {
                 const more = p.commands.some((c) => !isRunning(p, c)); // something left to start
                 return `<li class="project${p.id === selectedId ? " selected" : ""}" data-id="${p.id}">
                   <span class="lamp ${lampOf(p)}" aria-hidden="true"></span>
-                  <button class="name" data-act="edit" title="Edit project">${esc(p.name)}<small>${esc(p.path)}</small></button>
+                  <span class="info">
+                    <button class="name" data-act="edit" title="Edit project">${esc(p.name)}</button>
+                    <span class="meta">${branchMeta(p)}<button class="path" data-act="edit" tabindex="-1" title="${esc(p.path)}">${esc(p.path)}</button></span>
+                  </span>
                   <span class="actions">
                     <button data-act="code" title="Open in VS Code">Code</button>
                     ${!live || more ? `<button data-act="start" class="${live ? "" : "primary"}">Start</button>` : ""}
@@ -121,6 +136,7 @@ list.addEventListener("click", (e) => {
   if (act === "stop") tiles.filter((t) => t.project.id === project.id).forEach(stopTile);
   if (act === "code") openInCode(project);
   if (act === "edit") openEditor(project);
+  if (act === "branch") openBranches(project);
   renderList();
 });
 
@@ -138,6 +154,96 @@ async function openInCode(p: Project) {
     notify(String(e));
   }
 }
+
+// ---------- branches ----------
+
+const branchDialog = $<HTMLDialogElement>("#branches");
+const branchList = $<HTMLElement>("#branches-list");
+let branchInfo: { project: Project; info: GitInfo } | null = null;
+
+async function refreshBranches() {
+  const before = JSON.stringify([...branchOf]);
+  await Promise.all(
+    config.projects.map(async (p) => {
+      try {
+        const b = await invoke<string>("git_branch", { path: p.path });
+        branchOf.set(p.id, b === "HEAD" ? "detached" : b);
+      } catch {
+        branchOf.delete(p.id); // not a git folder
+      }
+    })
+  );
+  // Re-rendering replaces the list's buttons, which would eat a click made while focusing the window.
+  if (JSON.stringify([...branchOf]) !== before) renderList();
+}
+window.addEventListener("focus", refreshBranches); // the branch may change outside the app
+
+async function openBranches(p: Project) {
+  let info: GitInfo;
+  try {
+    info = await invoke<GitInfo>("git_info", { path: p.path });
+  } catch (e) {
+    return notify(`Could not read branches: ${e}`);
+  }
+  branchInfo = { project: p, info };
+  $("#branches-title").textContent = `${p.name}: branch`;
+  const norm = (s: string) => s.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  const here = (w: Worktree) => w.target !== null && norm(w.target) === norm(p.path);
+  branchList.innerHTML =
+    `<h3>Folders</h3>` +
+    info.worktrees
+      .map(
+        (w, i) => `<button type="button" data-wt="${i}" ${here(w) ? "disabled" : ""}>
+          <strong>${esc(w.branch)}${here(w) ? " · current" : ""}</strong><small title="${esc(w.path)}">${esc(w.path.split(/[\\/]/).pop()!)}</small></button>`
+      )
+      .join("") +
+    `<h3>Branches without a folder</h3>` +
+    (info.branches.length
+      ? info.branches
+          .map((b) => `<button type="button" data-branch="${esc(b)}"><strong>${esc(b)}</strong><small>Create a folder for it next to the repo</small></button>`)
+          .join("")
+      : `<p>None.</p>`);
+  branchDialog.showModal();
+}
+
+/** Points the project at its folder inside worktree `w`, restarting its running terminals there. */
+async function switchTo(p: Project, w: Worktree, restart: boolean) {
+  let path = w.target;
+  if (!path) {
+    const dir = await pickFolder({ directory: true, defaultPath: w.path, title: `Pick ${p.name}'s folder on ${w.branch}` });
+    if (typeof dir !== "string") return;
+    path = dir;
+  }
+  p.path = path;
+  renderList();
+  branchDialog.close();
+  if (restart) tiles.filter((t) => t.project.id === p.id && t.session !== null).forEach(restartTile);
+  save();
+  refreshBranches();
+}
+
+branchList.addEventListener("click", async (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
+  if (!btn || !branchInfo) return;
+  const { project, info } = branchInfo;
+  if (btn.dataset.wt) return switchTo(project, info.worktrees[Number(btn.dataset.wt)], true);
+  const branch = btn.dataset.branch!;
+  const folder = `${info.root.split(/[\\/]/).pop()}-${branch.replace(/[\\/]/g, "-")}`;
+  if (!(await ask(`Create the folder ${folder} next to the repo, with ${branch} checked out?`, { title: "New worktree" }))) return;
+  btn.disabled = true;
+  $("small", btn).textContent = "Creating folder…";
+  try {
+    const dir = await invoke<string>("git_add_worktree", { root: info.root, branch });
+    const fresh = await invoke<GitInfo>("git_info", { path: dir });
+    const w = fresh.worktrees.find((x) => x.branch === branch);
+    // A new folder has no dependencies yet, so don't restart running terminals into it.
+    if (w) await switchTo(project, w, false);
+    notify(`Created ${dir}. Install its dependencies (e.g. pnpm install) before starting.`);
+  } catch (e) {
+    btn.disabled = false;
+    $("small", btn).textContent = String(e);
+  }
+});
 
 // ---------- tiles ----------
 
@@ -399,7 +505,7 @@ function isAppShortcut(e: KeyboardEvent) {
 }
 
 window.addEventListener("keydown", (e) => {
-  if (!isAppShortcut(e) || editor.open || palette.open || runner.open) return;
+  if (!isAppShortcut(e) || editor.open || palette.open || runner.open || branchDialog.open) return;
   e.preventDefault();
   if (e.key === "Escape") return unfocus();
   if (e.altKey) {
@@ -513,6 +619,7 @@ form.addEventListener("submit", (e) => {
   editor.close();
   renderList();
   save();
+  refreshBranches(); // the folder may have changed
 });
 
 $("#delete-project").addEventListener("click", async () => {
@@ -562,6 +669,7 @@ function termTheme() {
   for (const p of config.projects) p.tag = ({ work: "Work", personal: "Personal" } as Record<string, string>)[p.tag] ?? p.tag;
   renderList();
   renderWall();
+  refreshBranches();
   // Restore what was running when the app last closed. Older saves hold a bare project id: run all its commands.
   for (const entry of config.running) {
     const [id, command] = entry.split("\t");

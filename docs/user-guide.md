@@ -33,6 +33,15 @@ Click **+ Add project** or press `Ctrl N`.
 
 Click the project's name in the list. **Remove** deletes it from Launchpad after asking you to confirm, and closes its terminals. The project folder on disk is never touched.
 
+### Switch branch
+
+If a project's folder is in a git repo, its current branch shows next to its name. Click it to pick another:
+
+- **Folders** are the repo's worktrees, each with a branch checked out. Picking one points the project at the same subfolder in that copy, and restarts its running terminals there. If the subfolder doesn't exist on that branch (because it was renamed, say), you're asked to pick the folder.
+- **Branches without a folder** creates a new worktree next to the repo, named `<repo>-<branch>`, and points the project at it. Install its dependencies before starting.
+
+Launchpad never runs `git switch` or `git checkout` in your folder, so uncommitted work is never touched.
+
 ### Groups
 
 Groups are just names. A group exists while at least one project uses it, and disappears when none do. The filter at the top of the rail lists **All** plus each group, and it's hidden while you have only one group. Group names are case-sensitive, so "Work" and "work" are two different groups.

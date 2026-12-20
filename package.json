@@ -1,7 +1,7 @@
 {
   "name": "launchpad",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Start, watch and open all your dev projects from one desktop app",
   "license": "MIT",
   "repository": "github:idrisaltamimi/project-launcher",

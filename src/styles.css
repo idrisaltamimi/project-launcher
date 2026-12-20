@@ -74,14 +74,15 @@ svg.i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-widt
 .projects .empty { color: var(--muted); padding: 20px 8px; }
 .project { display: flex; align-items: center; gap: 8px; padding: 0 4px 0 8px; border-radius: 6px; }
 .project:hover, .project.selected { background: var(--raised); }
-.project .name {
-  flex: 1; min-width: 0; background: none; padding: 6px 0; text-align: left; font-weight: 500;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.project .name small {
-  display: block; font: 11px var(--mono); color: var(--muted);
-  overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; /* keep the folder end visible */
-}
+.project .info { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 6px 0; }
+.project .info button { background: none; padding: 0; border: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project .name { font-weight: 500; }
+.project .meta { display: flex; gap: 5px; min-width: 0; font: 11px var(--mono); color: var(--muted); }
+.project .meta button { font: inherit; color: inherit; }
+.project .branch { flex: 0 1 auto; max-width: 65%; }
+.project .branch:hover { color: var(--text); text-decoration: underline; }
+.project .branch.off { color: var(--accent); }
+.project .path { flex: 1 1 0; min-width: 0; direction: rtl; } /* keep the folder end visible */
 /* Hidden actions take no width, so names use the full row until hover. */
 .project .actions { display: none; gap: 4px; }
 .project:hover .actions, .project.selected .actions, .project:focus-within .actions { display: flex; }
@@ -184,6 +185,15 @@ textarea { font-family: var(--mono); font-size: 12px; resize: vertical; }
 .editor .checks label:hover { background: var(--raised); }
 .editor .checks input { width: auto; margin: 0; }
 .editor .checks code { font: 12px var(--mono); flex: 1; }
+.editor .branches { display: flex; flex-direction: column; gap: 2px; max-height: 55vh; overflow-y: auto; }
+.editor .branches h3 { margin: 8px 0 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.editor .branches h3:first-child { margin-top: 0; }
+.editor .branches button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; background: none; padding: 6px 8px; text-align: left; }
+.editor .branches button:hover:not(:disabled) { background: var(--raised); }
+.editor .branches button:disabled { cursor: default; opacity: 1; }
+.editor .branches strong { font: 500 12px var(--mono); }
+.editor .branches small { font: 11px var(--mono); color: var(--muted); word-break: break-all; }
+.editor .branches p { margin: 0; color: var(--muted); padding: 6px 8px; }
 [hidden] { display: none !important; }
 
 .toast {

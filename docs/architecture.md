@@ -41,6 +41,9 @@ Every command is registered in `run()` in `lib.rs`.
 | `kill_session` | `id` | – | Kill a session's whole process tree |
 | `kill_all` | – | – | Kill every session. The UI calls it on load, so a webview reload never leaves orphans. |
 | `open_in_code` | `path` | – | Run `code <path>` |
+| `git_branch` | `path` | branch name | Current branch of the folder (`HEAD` when detached). Fails outside a git repo. |
+| `git_info` | `path` | `GitInfo` | Repo root, its worktrees (with the project's subfolder inside each, if present) and the branches with no worktree |
+| `git_add_worktree` | `root, branch` | folder | `git worktree add` into a new `<repo>-<branch>` folder next to the repo |
 
 All sessions are also killed when the app exits (`RunEvent::Exit`).
 

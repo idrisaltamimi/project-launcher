@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 — 2026-12-20
+
+### Added
+- **Branch picker.** Git projects show their branch in the list. Click it to point the project at another worktree of the repo, or to create a worktree for a branch that has none. Your working folder is never switched.
+
 ## 0.2.0 — 2026-12-12
 
 First public release.
